@@ -1,0 +1,7 @@
+# קבצים פנימיים שלא צריכים להתפרסם באתר
+exclude:
+  - firestore.rules
+  - notify.mjs
+  - package.json
+  - package-lock.json
+  - README.md

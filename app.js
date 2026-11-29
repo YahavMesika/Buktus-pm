@@ -6,7 +6,6 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { getMessaging, getToken, onMessage, isSupported } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js';
 import { firebaseConfig, VAPID_KEY } from './firebase-config.js';
-import { SEED_TEAM, SEED_PROJECTS, SEED_ITEMS, SEED_SUBS } from './seed.js';
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
@@ -224,9 +223,8 @@ function render(force) {
 function viewEmpty() {
   return `<div class="card" style="padding:22px;max-width:560px;margin:30px auto;display:flex;flex-direction:column;gap:12px">
     <h1>ברוכים הבאים</h1>
-    <p class="sub" style="margin:0">המערכת עדיין ריקה. אפשר לטעון את המשימות, הפרויקטים וקבלני המשנה מהפגישה השבועית של 22.11, ולהמשיך משם.</p>
-    <button class="btn" data-act="seed">טען את נתוני הפגישה מ-22.11</button>
-    <button class="btn ghost" data-act="newProject">או התחל עם פרויקט ריק</button>
+    <p class="sub" style="margin:0">המערכת עדיין ריקה. מתחילים בהוספת פרויקט ראשון.</p>
+    <button class="btn" data-act="newProject">+ פרויקט חדש</button>
   </div>`;
 }
 
@@ -675,21 +673,6 @@ function sheetTeam() {
 }
 
 /* ---------- actions ---------- */
-async function seed() {
-  const b = writeBatch(db);
-  SEED_PROJECTS.forEach(p => b.set(doc(db, 'projects', p.id), { name: p.name, order: p.order, archived: false }));
-  SEED_ITEMS.forEach(([projectId, text, kind, owners, due = '', urgent = false, note = '']) => {
-    b.set(doc(collection(db, 'items')), { projectId, text, kind, owners, due, dueOrig: due, urgent, note, status: 'open', private: false, ownerUid: S.user.uid, createdBy: me(), createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: me() });
-  });
-  SEED_SUBS.forEach(([projectId, trade, contractors, stage, note, owners]) => {
-    b.set(doc(collection(db, 'subs')), { projectId, trade, contractors, stage, note, owners, price: '', updatedAt: serverTimestamp() });
-  });
-  b.set(doc(db, 'settings', 'main'), { team: SEED_TEAM.map(name => ({ name, email: '' })) }, { merge: true });
-  await b.commit();
-  await logUpdate('נטענו הנתונים מהפגישה השבועית של 22.11');
-  toast('הנתונים נטענו');
-}
-
 const vals = name => [...$sheet.querySelectorAll(`input[name=${name}]:checked`)].map(i => i.value);
 
 async function handle(act, el) {
@@ -713,7 +696,6 @@ async function handle(act, el) {
     case 'fSubOpen': S.fSubOpen = !S.fSubOpen; render(); break;
     case 'fSubProject': S.fSubProject = v; render(); break;
     case 'goSubs': S.fSubProject = v; S.tab = 'subs'; render(); break;
-    case 'seed': el.disabled = true; el.textContent = 'טוען…'; await seed(); break;
     case 'close': closeSheet(); break;
     case 'openItem': sheetItem(id); break;
     case 'editItem': sheetItemForm(id); break;
