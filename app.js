@@ -6,6 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { getMessaging, getToken, onMessage, isSupported } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js';
 import { firebaseConfig, VAPID_KEY } from './firebase-config.js';
+import { SEED_TEAM, SEED_PROJECTS, SEED_ITEMS, SEED_SUBS } from './seed.js';
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
@@ -223,8 +224,9 @@ function render(force) {
 function viewEmpty() {
   return `<div class="card" style="padding:22px;max-width:560px;margin:30px auto;display:flex;flex-direction:column;gap:12px">
     <h1>ברוכים הבאים</h1>
-    <p class="sub" style="margin:0">המערכת עדיין ריקה. מתחילים בהוספת פרויקט ראשון.</p>
-    <button class="btn" data-act="newProject">+ פרויקט חדש</button>
+    <p class="sub" style="margin:0">המערכת עדיין ריקה. אפשר לטעון את המשימות, הפרויקטים וקבלני המשנה מהפגישה השבועית של 22.11, ולהמשיך משם.</p>
+    <button class="btn" data-act="seed">טען את נתוני הפגישה מ-22.11</button>
+    <button class="btn ghost" data-act="newProject">או התחל עם פרויקט ריק</button>
   </div>`;
 }
 
@@ -426,8 +428,8 @@ function newSections(mode) {
   if (mode === 'system') {
     return act.map(p => ({
       name: p.name, projectId: p.id,
-      rows: pubItems().filter(i => i.projectId === p.id && i.status !== 'done').map(i => ({
-        topic: i.text + (i.note ? ' – ' + i.note : '') + (i.status === 'stuck' && i.stuckReason ? ` (תקוע: ${i.stuckReason})` : ''),
+      rows: pubItems().filter(i => i.projectId === p.id && i.status !== 'done').map(i => linkRow(i, {
+        topic: i.text,
         owner: (i.owners || []).join(', '),
         due1: i.kind === 'ongoing' ? 'שוטף' : i.kind === 'info' ? 'לידיעה' : fmtD0(i.dueOrig),
         due2: i.kind === 'task' && i.due && i.due !== i.dueOrig ? fmtD0(i.due) : '',
@@ -435,11 +437,90 @@ function newSections(mode) {
       })).concat([emptyRow()]),
       subs: S.subs.filter(s => s.projectId === p.id && (s.stage ?? -1) < 4).map(s => ({
         topic: s.trade + (s.contractors ? ' – ' + s.contractors : '') + (s.note ? ' – ' + s.note : '') + (s.price ? ` (${s.price})` : ''),
-        owner: (s.owners || []).join(', '), due1: '', due2: '', status: stageName(s.stage ?? -1)
+        owner: (s.owners || []).join(', '), due1: '', due2: '', status: stageName(s.stage ?? -1), noSync: true
       }))
     }));
   }
   return act.map(p => ({ name: p.name, projectId: p.id, rows: [emptyRow(), emptyRow()], subs: [emptyRow()] }));
+}
+
+/* ---------- חיבור בין שורות הפגישה למשימות ---------- */
+const rowKey = r => JSON.stringify([r.topic || '', r.owner || '', r.due1 || '', r.due2 || '', r.status || '']);
+function linkRow(item, row) { row.itemId = item.id; row.sync = rowKey(row); return row; }
+const ST_FROM = { 'פתוח': 'open', 'בתהליך': 'progress', 'תקוע': 'stuck', 'בוצע': 'done', 'דחוף': 'open', '': 'open' };
+// "24.11" / "24/11/26" ← תאריך מלא, לפי השנה של הפגישה
+function parseDue(txt, meetingDate) {
+  const m = String(txt || '').match(/(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?/);
+  if (!m) return '';
+  const base = new Date((meetingDate || today()) + 'T00:00:00');
+  let y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : base.getFullYear();
+  const d = new Date(y, +m[2] - 1, +m[1]);
+  if (!m[3] && d < new Date(base.getTime() - 120 * 864e5)) d.setFullYear(y + 1);
+  if (isNaN(d)) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function ownersFrom(txt) {
+  const t = String(txt || '');
+  const names = S.team.map(x => x.name).filter(n => n && t.includes(n));
+  if (/כולם/.test(t)) names.push('כולם');
+  return [...new Set(names)];
+}
+const rowSyncable = r => !r.noSync && (r.topic || '').trim() && (ownersFrom(r.owner).length || r.itemId);
+const pendingRows = m => (m.sections || []).flatMap(s => [...(s.rows || []), ...(s.subs || [])]).filter(r => rowSyncable(r) && r.sync !== rowKey(r));
+function secProject(sec) {
+  if (sec.projectId && S.projects.some(p => p.id === sec.projectId)) return sec.projectId;
+  const byName = S.projects.find(p => p.name === sec.name);
+  return byName ? byName.id : (S.projects.find(p => p.id === 'general') || S.projects[0] || {}).id;
+}
+// מעדכן במערכת את כל השורות שהשתנו מאז הפעם האחרונה. מחזיר כמה משימות נוצרו/עודכנו
+async function syncMeetingTasks() {
+  const m = S.mEdit; if (!m) return { created: 0, updated: 0 };
+  let created = 0, updated = 0; const newOnes = [];
+  for (const sec of m.sections || []) {
+    const projectId = secProject(sec);
+    for (const k of ['rows', 'subs']) for (const r of sec[k] || []) {
+      if (!rowSyncable(r) || r.sync === rowKey(r)) continue;
+      const owners = ownersFrom(r.owner);
+      const st = (r.status || '').trim();
+      const kind = st === 'לידיעה' ? 'info' : st === 'שוטף' ? 'ongoing' : 'task';
+      const due1 = parseDue(r.due1, m.date), due2 = parseDue(r.due2, m.date);
+      const text = (k === 'subs' ? 'קבלני משנה: ' : '') + r.topic.trim();
+      const data = { text, projectId, owners, kind, urgent: st === 'דחוף', due: due2 || due1, updatedAt: serverTimestamp(), updatedBy: me(), fromMeeting: m.id };
+      if (kind === 'task' && ST_FROM[st] !== undefined) data.status = ST_FROM[st];
+      if (data.status === 'stuck') data.stuckReason = 'נקבע בפגישה';
+      // שורה שעדיין לא מקושרת: אולי כבר יש משימה זהה בפרויקט
+      // (גם שורות מפגישות שנבנו מהמשימות לפני העדכון, שבהן נוספה ההערה לנושא)
+      if (!r.itemId) {
+        const same = pubItems().find(i => i.projectId === projectId && (i.text.trim() === text || text.startsWith(i.text.trim() + ' – ') || text.startsWith(i.text.trim() + ' (')));
+        if (same) { r.itemId = same.id; data.text = same.text; }
+      }
+      const exists = r.itemId && S.items.some(i => i.id === r.itemId);
+      if (exists) { await updateDoc(doc(db, 'items', r.itemId), data); updated++; }
+      else {
+        const ref = doc(collection(db, 'items'));
+        await setDoc(ref, { ...data, status: data.status || 'open', dueOrig: due1 || due2, note: '', private: false, ownerUid: S.user.uid, createdBy: me(), createdAt: serverTimestamp() });
+        r.itemId = ref.id; created++; newOnes.push(`${text}${owners.length ? ` (${owners.join(', ')})` : ''}`);
+      }
+      r.sync = rowKey(r);
+    }
+  }
+  if (created || updated) {
+    S.mDirty = true; await mSave();
+    if (newOnes.length) await logUpdate(`מהפגישה של ${fmtFull(m.date)} ${newOnes.length === 1 ? 'נוספה משימה' : `נוספו ${newOnes.length} משימות`}: ${newOnes.slice(0, 5).join(' · ')}${newOnes.length > 5 ? ' ועוד…' : ''}`);
+  }
+  return { created, updated };
+}
+// מה שעודכן מהשטח מופיע בחזרה בטבלת הפגישה
+function pullFromTasks(m) {
+  for (const sec of m.sections || []) for (const k of ['rows', 'subs']) for (const r of sec[k] || []) {
+    if (!r.itemId || r.noSync) continue;
+    const it = S.items.find(i => i.id === r.itemId); if (!it) continue;
+    if (r.sync !== rowKey(r)) continue; // יש שינוי בפגישה שעוד לא נשלח: לא דורסים אותו
+    if (it.kind === 'task') r.status = it.urgent && it.status !== 'done' ? 'דחוף' : STATUS[it.status || 'open'];
+    if (it.kind === 'task' && it.due && it.due !== it.dueOrig) r.due2 = fmtD0(it.due);
+    r.owner = (it.owners || []).join(', ') || r.owner;
+    r.sync = rowKey(r);
+  }
 }
 
 function viewMeeting() {
@@ -469,7 +550,7 @@ function renumber() {
 function mRow(i, k, j, r, n) {
   const f = (name, w) => `<input type="text" data-m="cell" data-s="${i}" data-k="${k}" data-r="${j}" data-f="${name}" value="${esc(r[name] || '')}" aria-label="${w}">`;
   return `<tr class="${(r.topic || '').trim() ? '' : 'emptyrow'}" data-row="${i}-${k}-${j}">
-    <td class="num">${(r.topic || '').trim() ? n : ''}</td>
+    <td class="num">${(r.topic || '').trim() ? n : ''}${r.itemId && !r.noSync ? '<span class="lnk" title="מקושר למשימה במערכת">↗</span>' : ''}</td>
     <td><textarea rows="1" data-m="cell" data-s="${i}" data-k="${k}" data-r="${j}" data-f="topic" aria-label="נושא">${esc(r.topic || '')}</textarea></td>
     <td>${f('owner', 'אחריות')}</td><td>${f('due1', 'יעד מקורי')}</td><td>${f('due2', 'יעד עדכני')}</td>
     <td><select data-m="cell" data-s="${i}" data-k="${k}" data-r="${j}" data-f="status" aria-label="סטטוס">${(M_STATUS.includes(r.status || '') ? M_STATUS : [...M_STATUS, r.status]).map(s => `<option ${s === (r.status || '') ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></td>
@@ -477,6 +558,8 @@ function mRow(i, k, j, r, n) {
   </tr>`;
 }
 
+const syncLabel = m => { const n = pendingRows(m).length; return n ? `שלח ${n} משימות לאחראים` : 'המשימות מעודכנות ✓'; };
+function refreshSyncBtn() { const b = document.getElementById('msync'); if (b && S.mEdit) b.textContent = syncLabel(S.mEdit); }
 function viewMeetingEdit() {
   const m = S.mEdit; let n = 0;
   const body = (m.sections || []).map((s, i) => `
@@ -493,6 +576,7 @@ function viewMeetingEdit() {
   <div class="row noprint" style="margin-bottom:12px">
     <button class="btn ghost sm" data-act="mBack">→ כל הפגישות</button>
     <span class="sp"></span><span id="mstate" class="mstate">${S.mDirty ? 'שומר…' : 'נשמר ✓'}</span>
+    <button class="btn green" data-act="mSync" id="msync">${syncLabel(m)}</button>
     <label style="flex-direction:row;align-items:center;gap:8px">תאריך <input type="date" data-m="date" value="${esc(m.date)}" style="width:auto"></label>
     <button class="btn" data-act="print">הדפסה / PDF</button>
     <button class="btn danger sm" data-act="mDelete">מחיקת הפגישה</button>
@@ -504,7 +588,7 @@ function viewMeetingEdit() {
     <tbody>${body}</tbody>
   </table></div>
   <div class="row noprint" style="margin-top:10px"><button class="btn ghost sm" data-act="mAddSec">+ סעיף חדש (פרויקט או נושא)</button></div>
-  <p class="sub noprint" style="margin-top:12px">השינויים נשמרים לבד תוך שנייה. שורות ריקות לא מודפסות.</p>`;
+  <p class="sub noprint" style="margin-top:12px">השינויים נשמרים לבד תוך שנייה. שורות ריקות לא מודפסות. כל שורה עם נושא ואחראי מהצוות הופכת למשימה אצל האחראי (↗), כשלוחצים "שלח משימות" או כשיוצאים מהפגישה. מה שמתעדכן במשימות מהשטח מופיע כאן בחזרה.</p>`;
 }
 
 function autosizeAll() { document.querySelectorAll('#mtable textarea').forEach(autosize); }
@@ -531,7 +615,7 @@ function onMeetingInput(t) {
     if (t.tagName === 'TEXTAREA') autosize(t);
     if (t.dataset.f === 'topic') { t.closest('tr').classList.toggle('emptyrow', !t.value.trim()); renumber(); }
   }
-  mSchedule();
+  mSchedule(); refreshSyncBtn();
 }
 
 function sheetNewMeeting() {
@@ -673,6 +757,21 @@ function sheetTeam() {
 }
 
 /* ---------- actions ---------- */
+async function seed() {
+  const b = writeBatch(db);
+  SEED_PROJECTS.forEach(p => b.set(doc(db, 'projects', p.id), { name: p.name, order: p.order, archived: false }));
+  SEED_ITEMS.forEach(([projectId, text, kind, owners, due = '', urgent = false, note = '']) => {
+    b.set(doc(collection(db, 'items')), { projectId, text, kind, owners, due, dueOrig: due, urgent, note, status: 'open', private: false, ownerUid: S.user.uid, createdBy: me(), createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: me() });
+  });
+  SEED_SUBS.forEach(([projectId, trade, contractors, stage, note, owners]) => {
+    b.set(doc(collection(db, 'subs')), { projectId, trade, contractors, stage, note, owners, price: '', updatedAt: serverTimestamp() });
+  });
+  b.set(doc(db, 'settings', 'main'), { team: SEED_TEAM.map(name => ({ name, email: '' })) }, { merge: true });
+  await b.commit();
+  await logUpdate('נטענו הנתונים מהפגישה השבועית של 22.11');
+  toast('הנתונים נטענו');
+}
+
 const vals = name => [...$sheet.querySelectorAll(`input[name=${name}]:checked`)].map(i => i.value);
 
 async function handle(act, el) {
@@ -686,7 +785,7 @@ async function handle(act, el) {
       break;
     }
     case 'logout': await signOut(auth); break;
-    case 'tab': if (S.mEdit) await mSave(); if (v === 'meeting' && S.tab === 'meeting') { S.mEdit = null; S.autoSum = false; } S.tab = v; localStorage.setItem('tab', v); render(true); window.scrollTo(0, 0); break;
+    case 'tab': if (S.mEdit) { await syncMeetingTasks(); await mSave(); } if (v === 'meeting' && S.tab === 'meeting') { S.mEdit = null; S.autoSum = false; } S.tab = v; localStorage.setItem('tab', v); render(true); window.scrollTo(0, 0); break;
     case 'fPerson': S.fPerson = v; render(); break;
     case 'fDone': S.fShowDone = !S.fShowDone; render(); break;
     case 'enablePush': el.disabled = true; await enablePush(); break;
@@ -696,6 +795,7 @@ async function handle(act, el) {
     case 'fSubOpen': S.fSubOpen = !S.fSubOpen; render(); break;
     case 'fSubProject': S.fSubProject = v; render(); break;
     case 'goSubs': S.fSubProject = v; S.tab = 'subs'; render(); break;
+    case 'seed': el.disabled = true; el.textContent = 'טוען…'; await seed(); break;
     case 'close': closeSheet(); break;
     case 'openItem': sheetItem(id); break;
     case 'editItem': sheetItemForm(id); break;
@@ -822,9 +922,18 @@ async function handle(act, el) {
     case 'openMeeting': {
       const m = S.meetings.find(x => x.id === id); if (!m) return;
       S.mEdit = JSON.parse(JSON.stringify({ id: m.id, date: m.date, attendees: m.attendees, sections: m.sections || [], createdBy: m.createdBy }));
-      S.mDirty = false; render(true); window.scrollTo(0, 0); break;
+      S.mDirty = false; pullFromTasks(S.mEdit); render(true); window.scrollTo(0, 0); break;
     }
-    case 'mBack': if (S.mEdit) await mSave(); S.mEdit = null; S.autoSum = false; render(true); break;
+    case 'mBack': {
+      if (S.mEdit) { const res = await syncMeetingTasks(); await mSave(); if (res.created + res.updated) toast(`נשלחו ${res.created + res.updated} משימות לאחראים`); }
+      S.mEdit = null; S.autoSum = false; render(true); break;
+    }
+    case 'mSync': {
+      el.disabled = true; el.textContent = 'שולח…';
+      const res = await syncMeetingTasks();
+      toast(res.created + res.updated ? `${res.created ? `נוצרו ${res.created} משימות` : ''}${res.created && res.updated ? ', ' : ''}${res.updated ? `עודכנו ${res.updated}` : ''}. הן מופיעות אצל האחראים` : 'אין שינויים לשלוח');
+      render(true); break;
+    }
     case 'mAddRow': { const [i, k] = v.split('-'); const sec = S.mEdit.sections[+i]; (sec[k] = sec[k] || []).push(emptyRow()); render(true); mSchedule();
       const ta = document.querySelectorAll(`textarea[data-s="${i}"][data-k="${k}"]`); if (ta.length) ta[ta.length - 1].focus(); break; }
     case 'mDelRow': { const [i, k, j] = v.split('-'); const row = S.mEdit.sections[+i][k][+j];

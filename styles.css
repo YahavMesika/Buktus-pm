@@ -210,3 +210,6 @@ fieldset.rem legend{font-weight:700;font-size:14px;padding:0 6px}
   .matt input{border:none}
 }
 .mt.edit tr.sub td{padding:6px 8px;font-weight:700;text-decoration:underline;font-size:13px}
+.btn.green{background:#15803D}.btn.green:hover{background:#166534}
+.lnk{display:block;font-size:11px;color:#1D4ED8}
+@media print{#msync,.lnk{display:none!important}}
