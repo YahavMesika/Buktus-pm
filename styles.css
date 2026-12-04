@@ -214,29 +214,10 @@ fieldset.rem legend{font-weight:700;font-size:14px;padding:0 6px}
 .lnk{display:block;font-size:11px;color:#1D4ED8}
 @media print{#msync,.lnk{display:none!important}}
 
-/* meeting editor on phones: every row becomes a card */
+/* meeting tables on phones: same table, wide topic column, scroll sideways */
 @media screen and (max-width:760px){
-  .mt.edit thead{display:none}
-  .mt.edit,.mt.edit tbody{display:block;width:100%;border:none;background:transparent}
-  .mt.edit tr{display:block}
-  .mt.edit tr.sec td{display:flex;align-items:center;border:none;background:#E2E8F0;border-radius:10px;margin-top:14px}
-  .mt.edit tr.sec td:first-child{flex:1}
-  .mt.edit tr.sec{display:flex;gap:4px}
-  .mt.edit tr.sec .secname{font-size:15px;background:transparent}
-  .mt.edit tr.sub{display:flex}
-  .mt.edit tr.sub td{border:none;background:transparent}
-  .mt.edit tr.sub td:empty{display:none}
-  .mt.edit tr.addr{display:block}
-  .mt.edit tr.addr td{display:inline-block;border:none;background:transparent;padding:2px 0}
-  .mt.edit tr.addr td:empty{display:none}
-  .mt.edit tr[data-row]{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 12px 12px 44px;margin:8px 0;position:relative}
-  .mt.edit tr[data-row] td{display:block;border:none;padding:0;min-width:0}
-  .mt.edit tr[data-row] td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
-  .mt.edit tr[data-row] td.c-topic{grid-column:1/-1}
-  .mt.edit tr[data-row] td.num{position:absolute;top:10px;left:10px;width:26px;padding:0;font-size:12px}
-  .mt.edit tr[data-row] td.c-del{position:absolute;bottom:8px;left:6px}
-  .mt.edit tr[data-row] input,.mt.edit tr[data-row] select,.mt.edit tr[data-row] textarea{border:1px solid #D1D5DB;border-radius:8px;background:#fff;font-size:15px;min-height:42px}
-  .mt.edit tr[data-row] textarea{min-height:78px;overflow:auto}
-  .mt.edit tr.emptyrow[data-row]{background:#FAFAFA}
+  .mt{min-width:680px}
+  .mt thead th:nth-child(2){min-width:260px}
+  .mt.edit textarea{font-size:14px;min-height:60px}
   .matt{flex-direction:column;align-items:stretch}
 }
