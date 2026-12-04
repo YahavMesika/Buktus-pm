@@ -551,10 +551,10 @@ function mRow(i, k, j, r, n) {
   const f = (name, w) => `<input type="text" data-m="cell" data-s="${i}" data-k="${k}" data-r="${j}" data-f="${name}" value="${esc(r[name] || '')}" aria-label="${w}">`;
   return `<tr class="${(r.topic || '').trim() ? '' : 'emptyrow'}" data-row="${i}-${k}-${j}">
     <td class="num">${(r.topic || '').trim() ? n : ''}${r.itemId && !r.noSync ? '<span class="lnk" title="מקושר למשימה במערכת">↗</span>' : ''}</td>
-    <td><textarea rows="1" data-m="cell" data-s="${i}" data-k="${k}" data-r="${j}" data-f="topic" aria-label="נושא">${esc(r.topic || '')}</textarea></td>
-    <td>${f('owner', 'אחריות')}</td><td>${f('due1', 'יעד מקורי')}</td><td>${f('due2', 'יעד עדכני')}</td>
-    <td><select data-m="cell" data-s="${i}" data-k="${k}" data-r="${j}" data-f="status" aria-label="סטטוס">${(M_STATUS.includes(r.status || '') ? M_STATUS : [...M_STATUS, r.status]).map(s => `<option ${s === (r.status || '') ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></td>
-    <td class="noprint"><button class="rx" data-act="mDelRow" data-v="${i}-${k}-${j}" aria-label="מחיקת שורה">×</button></td>
+    <td class="c-topic" data-l="נושא"><textarea rows="1" data-m="cell" data-s="${i}" data-k="${k}" data-r="${j}" data-f="topic" aria-label="נושא">${esc(r.topic || '')}</textarea></td>
+    <td data-l="אחריות">${f('owner', 'אחריות')}</td><td data-l="יעד מקורי">${f('due1', 'יעד מקורי')}</td><td data-l="יעד עדכני">${f('due2', 'יעד עדכני')}</td>
+    <td data-l="סטטוס"><select data-m="cell" data-s="${i}" data-k="${k}" data-r="${j}" data-f="status" aria-label="סטטוס">${(M_STATUS.includes(r.status || '') ? M_STATUS : [...M_STATUS, r.status]).map(s => `<option ${s === (r.status || '') ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></td>
+    <td class="noprint c-del"><button class="rx" data-act="mDelRow" data-v="${i}-${k}-${j}" aria-label="מחיקת שורה">×</button></td>
   </tr>`;
 }
 
@@ -966,6 +966,7 @@ document.addEventListener('submit', async e => {
   catch (err) { renderLogin(authMsg(err)); }
 });
 document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.m) onMeetingInput(e.target); });
+window.addEventListener('resize', () => { if (S.mEdit) autosizeAll(); });
 window.addEventListener('beforeunload', e => { if (S.mDirty) { mSave(); e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('change', e => {
   const a = e.target.dataset && e.target.dataset.act;
