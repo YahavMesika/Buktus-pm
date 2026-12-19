@@ -1,0 +1,27 @@
+rules_version = '2';
+// עותק לדוגמה בלבד. החוקים האמיתיים, עם כתובות המייל המורשות, נמצאים רק ב-Firebase.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function allowed() {
+      return request.auth != null
+        && request.auth.token.email.lower() in [
+          'user1@example.com',
+          'user2@example.com'
+        ];
+    }
+    function canSee(data) {
+      return data.private != true || data.ownerUid == request.auth.uid;
+    }
+    match /items/{id} {
+      allow read, delete: if allowed() && canSee(resource.data);
+      allow create: if allowed() && canSee(request.resource.data);
+      allow update: if allowed() && canSee(resource.data) && canSee(request.resource.data);
+    }
+    match /projects/{id} { allow read, write: if allowed(); }
+    match /subs/{id} { allow read, write: if allowed(); }
+    match /updates/{id} { allow read, write: if allowed(); }
+    match /meetings/{id} { allow read, write: if allowed(); }
+    match /settings/{id} { allow read, write: if allowed(); }
+    match /tokens/{id} { allow read, write: if allowed(); }
+  }
+}

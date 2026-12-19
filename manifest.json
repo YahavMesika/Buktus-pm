@@ -1,0 +1,11 @@
+{
+  "name": "בוקטוס · ניהול פרויקטים",
+  "short_name": "בוקטוס",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F3EEE6",
+  "theme_color": "#F3EEE6",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
